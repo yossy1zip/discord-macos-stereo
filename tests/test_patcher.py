@@ -242,6 +242,37 @@ class SyntheticPatcherTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_discover_installs_standard_and_app_prefix_layouts(self) -> None:
+        from discord_macos_stereo.macos_ops import discover_installs
+
+        with tempfile.TemporaryDirectory() as td:
+            sup = Path(td) / "Application Support"
+            apps = Path(td) / "Applications"
+            (apps / "Discord.app").mkdir(parents=True)
+            (apps / "Discord PTB.app").mkdir(parents=True)
+
+            # Standard macOS layout (no app- prefix, flat modules/discord_voice/discord_voice.node)
+            old_node = sup / "discord" / "0.0.99" / "modules" / "discord_voice" / "discord_voice.node"
+            new_node = sup / "discord" / "0.0.421" / "modules" / "discord_voice" / "discord_voice.node"
+            old_node.parent.mkdir(parents=True)
+            new_node.parent.mkdir(parents=True)
+            old_node.write_bytes(b"old")
+            new_node.write_bytes(b"new")
+
+            # app-* nested layout
+            ptb_node = sup / "discordptb" / "app-0.0.150" / "modules" / "discord_voice-1" / "discord_voice" / "discord_voice.node"
+            ptb_node.parent.mkdir(parents=True)
+            ptb_node.write_bytes(b"ptb")
+
+            found = discover_installs(support_root=sup, applications_dirs=(apps,))
+            by_key = {i.flavor_key: i for i in found}
+            self.assertEqual(set(by_key.keys()), {"discord", "discordptb"})
+            self.assertEqual(by_key["discord"].version, "0.0.421")
+            self.assertEqual(by_key["discord"].node_path, new_node)
+            self.assertEqual(by_key["discord"].webrtc_log_dir, sup / "discord" / "logs")
+            self.assertEqual(by_key["discordptb"].version, "0.0.150")
+            self.assertEqual(by_key["discordptb"].node_path, ptb_node)
+
 
 class RealBinaryIntegrationTests(unittest.TestCase):
     @unittest.skipUnless(

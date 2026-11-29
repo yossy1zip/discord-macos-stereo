@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
@@ -70,57 +71,82 @@ class DiscordInstall:
 
     @property
     def webrtc_log_dir(self) -> Path:
-        # .../discord/app-0.0.421/modules/discord_voice-1/discord_voice/discord_voice.node
+        # Both .../discord/0.0.421/modules/discord_voice/discord_voice.node
+        # and  .../discord/app-0.0.421/modules/discord_voice-1/discord_voice/discord_voice.node
         cur = self.node_path.parent
-        while cur.name and not cur.name.startswith("app-"):
+        while cur.name and not _VERSION_DIR_RE.match(cur.name):
             if cur.parent == cur:
                 break
             cur = cur.parent
         return cur.parent / "logs"
 
 
+_VERSION_DIR_RE = re.compile(r"^(?:app-)?(\d+(?:\.\d+)+)$")
+
+
 def _semver_key(path_str: str) -> Tuple[int, ...]:
-    for part in Path(path_str).parts:
-        if part.startswith("app-"):
+    for part in reversed(Path(path_str).parts):
+        m = _VERSION_DIR_RE.match(part)
+        if m:
             try:
-                return tuple(int(x) for x in part[4:].split("."))
+                return tuple(int(x) for x in m.group(1).split("."))
             except ValueError:
                 break
     return (0,)
 
 
 def _extract_version(path_str: str) -> str:
-    for part in Path(path_str).parts:
-        if part.startswith("app-"):
-            return part[4:]
+    for part in reversed(Path(path_str).parts):
+        m = _VERSION_DIR_RE.match(part)
+        if m:
+            return m.group(1)
     return "unknown"
 
 
-def discover_installs(flavor: Optional[str] = None) -> List[DiscordInstall]:
+def _find_voice_nodes_in_flavor_dir(flavor_dir: Path) -> List[str]:
+    """Find ``discord_voice.node`` across both standard macOS and ``app-*`` layouts."""
+    if not flavor_dir.is_dir():
+        return []
+    patterns = (
+        # Standard macOS: ~/Library/Application Support/discord/0.0.421/modules/discord_voice/discord_voice.node
+        str(flavor_dir / "*" / "modules" / "discord_voice" / "discord_voice.node"),
+        # Nested macOS / app-* layout: .../modules/discord_voice-1/discord_voice/discord_voice.node
+        str(flavor_dir / "*" / "modules" / "discord_voice*" / "discord_voice" / "discord_voice.node"),
+        # Alternate flat module name: .../modules/discord_voice-1/discord_voice.node
+        str(flavor_dir / "*" / "modules" / "discord_voice*" / "discord_voice.node"),
+    )
+    hits: List[str] = []
+    seen = set()
+    for pat in patterns:
+        for match in glob.glob(pat):
+            if match not in seen and os.path.isfile(match):
+                seen.add(match)
+                hits.append(match)
+    return hits
+
+
+def discover_installs(
+    flavor: Optional[str] = None,
+    *,
+    support_root: Optional[Path] = None,
+    applications_dirs: Optional[Tuple[Path, ...]] = None,
+) -> List[DiscordInstall]:
     """Discover all installed Discord flavors on macOS."""
     home = Path.home()
-    sup_root = home / "Library" / "Application Support"
+    sup_root = support_root if support_root is not None else (home / "Library" / "Application Support")
+    app_dirs = applications_dirs if applications_dirs is not None else (Path("/Applications"), home / "Applications")
     found: List[DiscordInstall] = []
     filt = flavor.strip().lower() if flavor else None
 
     for key, app_name, label in FLAVORS:
         if filt and filt not in (key, app_name.lower(), label.lower()):
             continue
-        pattern = str(
-            sup_root
-            / key
-            / "app-*"
-            / "modules"
-            / "discord_voice*"
-            / "discord_voice"
-            / "discord_voice.node"
-        )
-        nodes = glob.glob(pattern)
+        nodes = _find_voice_nodes_in_flavor_dir(sup_root / key)
         if not nodes:
             continue
-        newest = max(nodes, key=_semver_key)
+        newest = max(nodes, key=lambda p: (_semver_key(p), os.path.getmtime(p)))
         app_bundle: Optional[Path] = None
-        for base in (Path("/Applications"), home / "Applications"):
+        for base in app_dirs:
             cand = base / f"{app_name}.app"
             if cand.is_dir():
                 app_bundle = cand
