@@ -48,37 +48,59 @@ class DiscordInstall:
     flavor_key: str     # e.g. "discord"
     app_name: str       # e.g. "Discord"
     channel_label: str  # e.g. "Stable"
-    version: str        # e.g. "0.0.421"
+    version: str        # e.g. "0.0.424"
     node_path: Path
     app_bundle: Optional[Path]
+    runtime_app_bundle: Optional[Path] = None
 
     @property
-    def renderer_helper(self) -> Optional[Path]:
-        if not self.app_bundle:
-            return None
-        return (
-            self.app_bundle
-            / "Contents"
-            / "Frameworks"
-            / f"{self.app_name} Helper (Renderer).app"
-        )
-
-    @property
-    def main_executable(self) -> Optional[Path]:
-        if not self.app_bundle:
-            return None
-        return self.app_bundle / "Contents" / "MacOS" / self.app_name
-
-    @property
-    def webrtc_log_dir(self) -> Path:
-        # Both .../discord/0.0.421/modules/discord_voice/discord_voice.node
-        # and  .../discord/app-0.0.421/modules/discord_voice-1/discord_voice/discord_voice.node
+    def version_dir(self) -> Path:
         cur = self.node_path.parent
         while cur.name and not _VERSION_DIR_RE.match(cur.name):
             if cur.parent == cur:
                 break
             cur = cur.parent
-        return cur.parent / "logs"
+        return cur
+
+    @property
+    def effective_app_bundle(self) -> Optional[Path]:
+        """The Electron .app bundle that actually hosts the Renderer Helper."""
+        return self.runtime_app_bundle or self.app_bundle
+
+    @property
+    def renderer_helper(self) -> Optional[Path]:
+        candidates: List[Path] = []
+        for bundle in (self.runtime_app_bundle, self.app_bundle):
+            if bundle and bundle not in candidates:
+                candidates.append(bundle)
+        for bundle in candidates:
+            fw = bundle / "Contents" / "Frameworks"
+            exact = fw / f"{self.app_name} Helper (Renderer).app"
+            if exact.is_dir():
+                return exact
+            if fw.is_dir():
+                for match in sorted(fw.glob("*Renderer*.app")):
+                    if match.is_dir():
+                        return match
+        if self.effective_app_bundle:
+            return (
+                self.effective_app_bundle
+                / "Contents"
+                / "Frameworks"
+                / f"{self.app_name} Helper (Renderer).app"
+            )
+        return None
+
+    @property
+    def main_executable(self) -> Optional[Path]:
+        bundle = self.effective_app_bundle
+        if not bundle:
+            return None
+        return bundle / "Contents" / "MacOS" / self.app_name
+
+    @property
+    def webrtc_log_dir(self) -> Path:
+        return self.version_dir.parent / "logs"
 
 
 _VERSION_DIR_RE = re.compile(r"^(?:app-)?(\d+(?:\.\d+)+)$")
@@ -169,14 +191,29 @@ def discover_installs(
             if cand.is_dir():
                 app_bundle = cand
                 break
+
+        # Newer macOS Discord (bootstrapper architecture, e.g. 0.0.424+) places the
+        # actual Electron app bundle inside ~/Library/Application Support/discord/app-X.Y.Z/Discord.app
+        node_p = Path(newest)
+        ver_dir = node_p.parent
+        while ver_dir.name and not _VERSION_DIR_RE.match(ver_dir.name):
+            if ver_dir.parent == ver_dir:
+                break
+            ver_dir = ver_dir.parent
+        runtime_bundle: Optional[Path] = None
+        embedded_cand = ver_dir / f"{app_name}.app"
+        if embedded_cand.is_dir():
+            runtime_bundle = embedded_cand
+
         found.append(
             DiscordInstall(
                 flavor_key=key,
                 app_name=app_name,
                 channel_label=label,
                 version=_extract_version(newest),
-                node_path=Path(newest),
-                app_bundle=app_bundle,
+                node_path=node_p,
+                app_bundle=app_bundle or runtime_bundle,
+                runtime_app_bundle=runtime_bundle,
             )
         )
     return found
@@ -314,6 +351,10 @@ def renderer_has_disable_library_validation(install: DiscordInstall) -> Optional
     return "disable-library-validation" in (r.stdout or "")
 
 
+def _helper_backup_path(install: DiscordInstall) -> Path:
+    return backup_dir() / f"{install.flavor_key}-{install.version}-{install.app_name} Helper (Renderer).app.ORIGINAL"
+
+
 def resign_renderer_helper(install: DiscordInstall, log: LogFn = lambda _: None) -> None:
     """Add ``disable-library-validation`` to Discord Helper (Renderer).app only."""
     if sys.platform != "darwin":
@@ -323,12 +364,12 @@ def resign_renderer_helper(install: DiscordInstall, log: LogFn = lambda _: None)
         raise RuntimeError(f"Renderer Helper が見つかりません: {helper}")
 
     cur = _run(["codesign", "-d", "--entitlements", ":-", str(helper)]).stdout or ""
-    hbak = backup_dir() / f"{install.app_name} Helper (Renderer).app.ORIGINAL"
+    hbak = _helper_backup_path(install)
     if not hbak.exists() and "disable-library-validation" not in cur:
         backup_dir().mkdir(parents=True, exist_ok=True)
         r = _run(["ditto", str(helper), str(hbak)])
         if r.returncode == 0:
-            log("純正 Renderer Helper をバックアップしました")
+            log(f"純正 Renderer Helper をバックアップしました ({helper})")
 
     if "disable-library-validation" in cur:
         log("Renderer Helper はすでに再署名済みのため署名を維持します（画面収録権限を保持）")
@@ -459,7 +500,11 @@ def revert_patch(
         log(f"純正モジュールを復元しました: {bak_path.name}")
 
     if sys.platform == "darwin" and install.renderer_helper:
-        hbak = backup_dir() / f"{install.app_name} Helper (Renderer).app.ORIGINAL"
+        hbak = _helper_backup_path(install)
+        if not hbak.is_dir():
+            legacy = backup_dir() / f"{install.app_name} Helper (Renderer).app.ORIGINAL"
+            if legacy.is_dir():
+                hbak = legacy
         if hbak.is_dir():
             quit_discord(install.app_name, log=log)
             shutil.rmtree(install.renderer_helper, ignore_errors=True)

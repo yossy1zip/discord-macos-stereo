@@ -259,10 +259,13 @@ class SyntheticPatcherTests(unittest.TestCase):
             old_node.write_bytes(b"old")
             new_node.write_bytes(b"new")
 
-            # app-* nested layout
-            ptb_node = sup / "discordptb" / "app-0.0.150" / "modules" / "discord_voice-1" / "discord_voice" / "discord_voice.node"
+            # app-* nested layout + new bootstrapper runtime bundle (app-0.0.424/Discord PTB.app)
+            ptb_ver = sup / "discordptb" / "app-0.0.150"
+            ptb_node = ptb_ver / "modules" / "discord_voice-1" / "discord_voice" / "discord_voice.node"
             ptb_node.parent.mkdir(parents=True)
             ptb_node.write_bytes(b"ptb")
+            ptb_helper = ptb_ver / "Discord PTB.app" / "Contents" / "Frameworks" / "Discord PTB Helper (Renderer).app"
+            ptb_helper.mkdir(parents=True)
 
             found = discover_installs(support_root=sup, applications_dirs=(apps,))
             by_key = {i.flavor_key: i for i in found}
@@ -272,6 +275,7 @@ class SyntheticPatcherTests(unittest.TestCase):
             self.assertEqual(by_key["discord"].webrtc_log_dir, sup / "discord" / "logs")
             self.assertEqual(by_key["discordptb"].version, "0.0.150")
             self.assertEqual(by_key["discordptb"].node_path, ptb_node)
+            self.assertEqual(by_key["discordptb"].renderer_helper, ptb_helper)
 
 
 class RealBinaryIntegrationTests(unittest.TestCase):
