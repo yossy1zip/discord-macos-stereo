@@ -10,6 +10,7 @@ from typing import List, Optional
 from . import __app_name__, __version__
 from .macos_ops import (
     DiscordInstall,
+    detect_permission_denied_flavors,
     discover_installs,
     get_mac_hardware_model,
     inspect_webrtc_logs,
@@ -24,6 +25,15 @@ from .patcher import apply_patches, format_inspection_report, inspect_binary
 def _pick_install(flavor: Optional[str]) -> DiscordInstall:
     installs = discover_installs(flavor)
     if not installs:
+        blocked = detect_permission_denied_flavors()
+        if blocked:
+            names = ", ".join(blocked)
+            raise SystemExit(
+                f"macOS のアクセス権限により {names} のフォルダを読み取れませんでした (Operation not permitted)。\n"
+                "  1. システム設定 > プライバシーとセキュリティ > フルディスクアクセス を開く\n"
+                "  2. 使用中のターミナルアプリを ON にする\n"
+                "  3. ターミナルを再起動（Cmd+Q）してから再実行してください。"
+            )
         hint = f" (filter: {flavor})" if flavor else ""
         raise SystemExit(
             f"Discord インストールが見つかりませんでした{hint}。\n"

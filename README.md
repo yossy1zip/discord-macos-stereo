@@ -25,6 +25,8 @@ Discord が内部で使用している WebRTC（`modules/audio_device/mac/audio_
 
 ## 使い方
 
+> **macOS 権限について**: 最近の macOS では `~/Library/Application Support/discord` が TCC で保護されているため、初回に **システム設定 ＞ プライバシーとセキュリティ ＞ フルディスクアクセス** で使用中のターミナル（Terminal / iTerm2 / Warp 等）を ON にし、ターミナルを再起動してください。GUI 上からもワンクリックで設定画面を開けます。
+
 ### 1. GUI（macOS スタイル Stereo Hub）で使う
 
 Finder から **`Launch Stereo Hub.command`** をダブルクリックするか、ターミナルで以下を実行します：

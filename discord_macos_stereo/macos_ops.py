@@ -103,6 +103,24 @@ def _extract_version(path_str: str) -> str:
     return "unknown"
 
 
+def detect_permission_denied_flavors(
+    *, support_root: Optional[Path] = None
+) -> List[str]:
+    """Return Discord support directories that exist but raise PermissionError (macOS TCC)."""
+    sup_root = support_root if support_root is not None else (Path.home() / "Library" / "Application Support")
+    blocked: List[str] = []
+    for key, app_name, _ in FLAVORS:
+        cand = sup_root / key
+        try:
+            if cand.exists():
+                os.listdir(cand)
+        except PermissionError:
+            blocked.append(app_name)
+        except OSError:
+            pass
+    return blocked
+
+
 def _find_voice_nodes_in_flavor_dir(flavor_dir: Path) -> List[str]:
     """Find ``discord_voice.node`` across both standard macOS and ``app-*`` layouts."""
     if not flavor_dir.is_dir():

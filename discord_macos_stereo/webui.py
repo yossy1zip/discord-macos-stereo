@@ -34,6 +34,7 @@ from .macos_ops import (
     FLAVORS,
     DiscordInstall,
     data_dir,
+    detect_permission_denied_flavors,
     discover_installs,
     get_mac_hardware_model,
     inspect_webrtc_logs,
@@ -848,9 +849,21 @@ function renderAll(syncSwitches = true) {
   const c = currentClient();
 
   if (!c) {
-    badge.className = "badge warning";
-    statusText.textContent = "未検出";
-    meta.textContent = `Discord が見つかりません（Mac: ${stateData?.mac_model || "?"}）。Discord を一度起動してから「再検出」を押してください。`;
+    const blocked = stateData?.permission_denied || [];
+    if (blocked.length > 0) {
+      badge.className = "badge warning";
+      statusText.textContent = "アクセス権限が必要";
+      meta.innerHTML =
+        `<span>macOS の保護により ${blocked.join(" / ")} のデータフォルダが読めません。</span>` +
+        `<button class="link-btn" id="openFdaInline">フルディスクアクセス設定を開く</button>` +
+        `<span>（ターミナルを ON → 再起動後に「再検出」）</span>`;
+      const fdaBtn = document.getElementById("openFdaInline");
+      if (fdaBtn) fdaBtn.addEventListener("click", () => api("/api/open-fda", {}).catch(() => {}));
+    } else {
+      badge.className = "badge warning";
+      statusText.textContent = "未検出";
+      meta.textContent = `Discord が見つかりません（Mac: ${stateData?.mac_model || "?"}）。Discord を一度起動してから「再検出」を押してください。`;
+    }
     updateButtons();
     return;
   }
@@ -1053,10 +1066,12 @@ def _serialize_install(inst: DiscordInstall) -> Dict[str, Any]:
 def _collect_state() -> Dict[str, Any]:
     model = get_mac_hardware_model()
     installs = [_serialize_install(i) for i in discover_installs()]
+    blocked = detect_permission_denied_flavors()
     return {
         "version": __version__,
         "mac_model": model,
         "is_macbook_pro": model.startswith("MacBookPro"),
+        "permission_denied": blocked,
         "installs": installs,
     }
 
@@ -1180,6 +1195,18 @@ def create_hub_server() -> Tuple[_ThreadedHTTPServer, str, str]:
                             [
                                 "open",
                                 "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+                            ],
+                            check=False,
+                        )
+                    self._send_json({"ok": True})
+                    return
+
+                if parsed.path == "/api/open-fda":
+                    if sys.platform == "darwin":
+                        subprocess.run(
+                            [
+                                "open",
+                                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
                             ],
                             check=False,
                         )
