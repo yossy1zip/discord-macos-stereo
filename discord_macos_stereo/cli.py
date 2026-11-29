@@ -192,7 +192,12 @@ def build_parser() -> argparse.ArgumentParser:
     sp_rev.add_argument("--flavor", help="対象クライアント (Stable / PTB / Canary / Dev)")
     sp_rev.add_argument("--no-relaunch", action="store_true", help="復元後に Discord を自動起動しない")
 
-    sub.add_parser("gui", help="macOS スタイル Stereo Hub GUI を起動")
+    sp_gui = sub.add_parser("gui", help="macOS スタイル Stereo Hub GUI を起動")
+    sp_gui.add_argument(
+        "--browser",
+        action="store_true",
+        help="ネイティブウィンドウの代わりにブラウザで UI を開く",
+    )
     return p
 
 
@@ -201,8 +206,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command is None or args.command == "gui":
-        from .gui import launch_gui
-        return launch_gui()
+        from .webui import launch_webui
+        return launch_webui(force_browser=bool(getattr(args, "browser", False)))
 
     if args.command == "status":
         return _cmd_status(args)

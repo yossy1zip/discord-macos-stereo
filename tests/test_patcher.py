@@ -208,6 +208,40 @@ class SyntheticPatcherTests(unittest.TestCase):
         patched2, _, _ = apply_patches(patched, enable_playback=True, enable_transmit=False)
         self.assertEqual(patched2, patched)
 
+    def test_webui_server_and_api(self) -> None:
+        import json
+        import threading
+        import urllib.error
+        import urllib.request
+        from discord_macos_stereo.webui import create_hub_server
+
+        server, url, token = create_hub_server()
+        t = threading.Thread(target=server.serve_forever, daemon=True)
+        t.start()
+        try:
+            # 1) HTML root serves cleanly
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                html = resp.read().decode("utf-8")
+                self.assertIn("Discord Stereo", html)
+                self.assertIn(token, html)
+
+            # 2) /api/state rejects missing token
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(url + "api/state", timeout=5)
+            self.assertEqual(ctx.exception.code, 403)
+
+            # 3) /api/state succeeds with valid session token
+            req = urllib.request.Request(url + "api/state", headers={"X-Hub-Token": token})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                payload = json.loads(resp.read().decode("utf-8"))
+                self.assertIn("installs", payload)
+                self.assertIn("mac_model", payload)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 class RealBinaryIntegrationTests(unittest.TestCase):
     @unittest.skipUnless(

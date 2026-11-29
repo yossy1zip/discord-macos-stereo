@@ -5,7 +5,7 @@ macOS 版 Discord のボイスチャットで発生する **「MacBook Pro 内�
 
 - **Universal バイナリ対応**: Apple Silicon（`arm64`）と Intel Mac（`x86_64`）の両スライスを同時にパッチ
 - **バージョン非依存**: オフセットのハードコードを行わず、Mach-O シンボル＋命令パターン解析で安全に検出
-- **依存ライブラリゼロ**: Python 3 標準ライブラリ（＋ GUI 用 Tkinter）のみで動作
+- **依存ライブラリゼロ**: Python 3 標準ライブラリのみで動作（Tk 8.5 を使わないネイティブ macOS WKWebView ウィンドウ＋ブラウザ自動フォールバック）
 - **安全なバックアップ＆復元**: 純正 `discord_voice.node` と `Discord Helper (Renderer).app` を自動バックアップし、ワンクリックで元に戻せる
 - **対応クライアント**: Discord (Stable) / Discord PTB / Discord Canary / Discord Development
 
