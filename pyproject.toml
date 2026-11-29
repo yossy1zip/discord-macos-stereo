@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "discord-macos-stereo"
+version = "1.0.0"
+description = "macOS Discord voice chat stereo playback fix (MacBook Pro right-speaker-only bug) & optional stereo transmit patcher with macOS-style Hub GUI."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+discord-macos-stereo = "discord_macos_stereo.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["discord_macos_stereo*"]
